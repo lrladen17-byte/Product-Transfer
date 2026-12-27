@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wari Transfer Scanner</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#f4f1e8;font-family:system-ui,sans-serif}
+main{max-width:460px;margin:auto;padding:16px}
+h1{font-size:20px;color:#e6c36a;text-align:center;letter-spacing:1px}
+.box{background:#141d30;border:1px solid #2b3752;border-radius:16px;padding:14px;margin-bottom:12px}
+input,button{width:100%;font:inherit;border-radius:12px;padding:13px;border:1px solid #3a4868}
+input{background:#0b1220;color:#fff;margin:5px 0}
+button{background:#e6c36a;color:#111;font-weight:700;border:0;margin-top:6px}
+#code{font-size:30px;text-align:center;letter-spacing:6px}
+#result{text-align:center;min-height:120px}
+#result h2{font-size:30px;margin:8px}
+.go{background:#0f7a43!important}.no{background:#a92a2a!important}.full{background:#b36b00!important}
+small{opacity:.8}#undo{display:none;background:#fff}
+</style></head><body><main>
+<h1>SAILOR · WARI TRANSFER</h1>
+<div class="box">
+ <input id="code" inputmode="numeric" placeholder="৬ সংখ্যা" autocomplete="off">
+ <button id="cam">📷 ক্যামেরা দিয়ে স্ক্যান</button>
+ <div id="reader"></div>
+</div>
+<div class="box" id="result">বারকোড স্ক্যান করুন বা লিখুন</div>
+<button id="undo">↩ শেষ নেওয়াটা বাতিল (Undo)</button>
+<details class="box"><summary>⚙ সেটিংস</summary>
+ <input id="user" placeholder="আপনার নাম">
+ <input id="pin" type="password" placeholder="পিন">
+ <input id="url" placeholder="Apps Script /exec URL">
+ <button id="save">Save</button>
+</details>
+</main>
+<script>
+const DEFAULT_URL='https://script.google.com/macros/s/AKfycbyTGbT4fsD5B0gyTUHLdO6Qx8DKdWc1UZ-dq6Vupe6x2hRDLc-NBpApWAL7LeqbqUok/exec';
+const $=id=>document.getElementById(id);
+const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+$('user').value=get('user');$('pin').value=get('pin');$('url').value=get('url')||DEFAULT_URL;
+if(!get('pin'))document.querySelector('details').open=true;
+$('save').onclick=()=>{['user','pin','url'].forEach(k=>put(k,$(k).value.trim()));document.querySelector('details').open=false;$('code').focus()};
+
+let busy=false,last=null,pending={},scanner=null;
+function show(cls,title,lines){
+ const r=$('result');r.className='box '+cls;r.textContent='';
+ const h=document.createElement('h2');h.textContent=title;r.append(h);
+ lines.forEach(t=>{const p=document.createElement('div');p.textContent=t;r.append(p)});
+}
+async function send(code,reqId,action){
+ const res=await fetch($('url').value.trim(),{method:'POST',signal:AbortSignal.timeout(30000),
+  body:JSON.stringify({key:$('pin').value.trim(),user:$('user').value.trim(),barcode:code,reqId,action})});
+ return res.json();
+}
+async function run(code,action){
+ if(busy){show('full','অপেক্ষা করুন',['আগেরটা শেষ হয়নি, '+code+' আবার দিন']);return}
+ busy=true;$('undo').style.display='none';
+ const reqId=action?last.reqId:(pending[code]||(pending[code]=Date.now()+'-'+Math.random().toString(36).slice(2)));
+ show('','চেক হচ্ছে…',[code]);
+ try{
+  const d=await send(code,reqId,action);
+  if(!d.ok){show('no','সমস্যা',[d.error==='WRONG_KEY'?'পিন ভুল, সেটিংসে ঠিক করুন':d.error]);return}
+  delete pending[code];
+  const i=d.item||{};
+  const info=[code,[i.Style,i.Color,i.Size].filter(Boolean).join(' · ')];
+  if(d.need)info.push('চাহিদা '+d.need+' · নেওয়া '+d.taken+' · বাকি '+d.left);
+  if(d.status==='TAKEN'){show('go','✅ ওয়ারীতে যাবে',info);last={code,reqId};$('undo').style.display='block'}
+  else if(d.status==='ALREADY_FULL')show('full','⚠ নেওয়া হয়ে গেছে',info.concat('এটা আর দেবেন না'));
+  else if(d.status==='NOT_REQUIRED')show('no','❌ যাবে না',info);
+  else show('full','বাতিল হয়েছে',info);
+  if(navigator.vibrate)navigator.vibrate(d.status==='TAKEN'?120:[200,100,200]);
+ }catch(e){show('no','নেট সমস্যা',[code,'একই বারকোড আবার দিন, দুবার গোনা হবে না'])}
+ finally{busy=false}
+}
+$('code').oninput=e=>{
+ const v=e.target.value.replace(/\D/g,'').slice(0,6);e.target.value=v;
+ if(v.length===6){e.target.value='';run('A'+v)}
+};
+$('undo').onclick=()=>run(last.code,'undo');
+async function stop(){const s=scanner;scanner=null;$('cam').textContent='📷 ক্যামেরা দিয়ে স্ক্যান';
+ if(s){try{await s.stop();s.clear()}catch(e){}}}
+$('cam').onclick=async()=>{
+ if(scanner)return stop();
+ try{
+  scanner=new Html5Qrcode('reader');$('cam').textContent='ক্যামেরা বন্ধ করুন';
+  await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:140}},text=>{
+   const c=text.trim().toUpperCase();
+   if(scanner&&/^A\d{6}$/.test(c)){stop();run(c)}
+  });
+ }catch(e){scanner=null;show('no','ক্যামেরা চালু হয়নি',['ক্যামেরার অনুমতি দিন'])}
+};
+</script></body></html>
