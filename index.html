@@ -1,7 +1,10 @@
 <!DOCTYPE html>
-<html lang="bn"><head><meta charset="utf-8">
+<html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Wari Transfer Scanner</title>
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#0b1220">
+<link rel="apple-touch-icon" href="icon-192.png">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0b1220;color:#f4f1e8;font-family:system-ui,sans-serif}
@@ -19,15 +22,15 @@ small{opacity:.8}#undo{display:none;background:#fff}
 </style></head><body><main>
 <h1>SAILOR · WARI TRANSFER</h1>
 <div class="box">
- <input id="code" inputmode="numeric" placeholder="৬ সংখ্যা" autocomplete="off">
- <button id="cam">📷 ক্যামেরা দিয়ে স্ক্যান</button>
+ <input id="code" inputmode="numeric" placeholder="6 digits" autocomplete="off">
+ <button id="cam">📷 Scan with Camera</button>
  <div id="reader"></div>
 </div>
-<div class="box" id="result">বারকোড স্ক্যান করুন বা লিখুন</div>
-<button id="undo">↩ শেষ নেওয়াটা বাতিল (Undo)</button>
-<details class="box"><summary>⚙ সেটিংস</summary>
- <input id="user" placeholder="আপনার নাম">
- <input id="pin" type="password" placeholder="পিন">
+<div class="box" id="result">Scan or type a barcode</div>
+<button id="undo">↩ Undo last pick</button>
+<details class="box"><summary>⚙ Settings</summary>
+ <input id="user" placeholder="Your name">
+ <input id="pin" type="password" placeholder="PIN">
  <input id="url" placeholder="Apps Script /exec URL">
  <button id="save">Save</button>
 </details>
@@ -53,23 +56,23 @@ async function send(code,reqId,action){
  return res.json();
 }
 async function run(code,action){
- if(busy){show('full','অপেক্ষা করুন',['আগেরটা শেষ হয়নি, '+code+' আবার দিন']);return}
+ if(busy){show('full','Please wait',['Previous check not finished. Enter '+code+' again']);return}
  busy=true;$('undo').style.display='none';
  const reqId=action?last.reqId:(pending[code]||(pending[code]=Date.now()+'-'+Math.random().toString(36).slice(2)));
- show('','চেক হচ্ছে…',[code]);
+ show('','Checking…',[code]);
  try{
   const d=await send(code,reqId,action);
-  if(!d.ok){show('no','সমস্যা',[d.error==='WRONG_KEY'?'পিন ভুল, সেটিংসে ঠিক করুন':d.error]);return}
+  if(!d.ok){show('no','Error',[d.error==='WRONG_KEY'?'Wrong PIN. Fix it in Settings':d.error]);return}
   delete pending[code];
   const i=d.item||{};
   const info=[code,[i.Style,i.Color,i.Size].filter(Boolean).join(' · ')];
-  if(d.need)info.push('চাহিদা '+d.need+' · নেওয়া '+d.taken+' · বাকি '+d.left);
-  if(d.status==='TAKEN'){show('go','✅ ওয়ারীতে যাবে',info);last={code,reqId};$('undo').style.display='block'}
-  else if(d.status==='ALREADY_FULL')show('full','⚠ নেওয়া হয়ে গেছে',info.concat('এটা আর দেবেন না'));
-  else if(d.status==='NOT_REQUIRED')show('no','❌ যাবে না',info);
-  else show('full','বাতিল হয়েছে',info);
+  if(d.need)info.push('Required '+d.need+' · Taken '+d.taken+' · Left '+d.left);
+  if(d.status==='TAKEN'){show('go','✅ SEND TO WARI',info);last={code,reqId};$('undo').style.display='block'}
+  else if(d.status==='ALREADY_FULL')show('full','⚠ ALREADY TAKEN',info.concat('Do not send this piece'));
+  else if(d.status==='NOT_REQUIRED')show('no','❌ DO NOT SEND',info);
+  else show('full','Cancelled',info);
   if(navigator.vibrate)navigator.vibrate(d.status==='TAKEN'?120:[200,100,200]);
- }catch(e){show('no','নেট সমস্যা',[code,'একই বারকোড আবার দিন, দুবার গোনা হবে না'])}
+ }catch(e){show('no','Network error',[code,'Enter the same barcode again. It will not be counted twice'])}
  finally{busy=false}
 }
 $('code').oninput=e=>{
@@ -77,16 +80,17 @@ $('code').oninput=e=>{
  if(v.length===6){e.target.value='';run('A'+v)}
 };
 $('undo').onclick=()=>run(last.code,'undo');
-async function stop(){const s=scanner;scanner=null;$('cam').textContent='📷 ক্যামেরা দিয়ে স্ক্যান';
+async function stop(){const s=scanner;scanner=null;$('cam').textContent='📷 Scan with Camera';
  if(s){try{await s.stop();s.clear()}catch(e){}}}
 $('cam').onclick=async()=>{
  if(scanner)return stop();
  try{
-  scanner=new Html5Qrcode('reader');$('cam').textContent='ক্যামেরা বন্ধ করুন';
+  scanner=new Html5Qrcode('reader');$('cam').textContent='Stop Camera';
   await scanner.start({facingMode:'environment'},{fps:10,qrbox:{width:260,height:140}},text=>{
    const c=text.trim().toUpperCase();
    if(scanner&&/^A\d{6}$/.test(c)){stop();run(c)}
   });
- }catch(e){scanner=null;show('no','ক্যামেরা চালু হয়নি',['ক্যামেরার অনুমতি দিন'])}
+ }catch(e){scanner=null;show('no','Camera did not start',['Allow camera permission'])}
 };
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script></body></html>
